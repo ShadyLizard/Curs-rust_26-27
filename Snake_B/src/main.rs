@@ -1,4 +1,5 @@
 use eframe::egui;
+use std::fs;
 
 fn main() -> eframe::Result<()>
 {
@@ -47,6 +48,8 @@ struct SnakeB
     fruit: (f32, f32),
     dir: Direction,
     last_dir: Direction,
+    score: usize,
+    high_score: usize,
     speed: f32,
     grid_x: usize,
     grid_y: usize,
@@ -90,6 +93,56 @@ impl SnakeB
             }
         });
     }
+
+    fn save_score(&mut self)
+    {
+        if self.score > self.high_score
+        {
+            self.high_score = self.score;
+        }
+
+        let mut past_entries: Vec<String> = Vec::new();
+        let existing_result: Result<String, std::io::Error> = fs::read_to_string("scores.txt");
+        if let Ok(contents) = existing_result
+        {
+            let mut line_index: usize = 0;
+            for line in contents.lines()
+            {
+                let trimmed: &str = line.trim();
+                if line_index == 0 && trimmed.starts_with("High Score:")
+                {
+                    let rest: &str = trimmed.trim_start_matches("High Score:").trim();
+                    if let Ok(parsed_high) = rest.parse::<usize>()
+                    {
+                        if parsed_high > self.high_score
+                        {
+                            self.high_score = parsed_high;
+                        }
+                    }
+                }
+                else if !trimmed.is_empty()
+                {
+                    past_entries.push(trimmed.to_string());
+                }
+                line_index += 1;
+            }
+        }
+
+        let mut output: String = String::new();
+        let header: String = format!("High Score: {}\n", self.high_score);
+        output.push_str(&header);
+
+        let latest_line: String = format!("Score: {}\n", self.score);
+        output.push_str(&latest_line);
+
+        for entry in past_entries
+        {
+            output.push_str(&entry);
+            output.push('\n');
+        }
+
+        let _write_res: Result<(), std::io::Error> = fs::write("scores.txt", output);
+    }
 }
 
 impl Default for SnakeB
@@ -102,6 +155,8 @@ impl Default for SnakeB
             fruit: (240.0, 90.0),
             dir: Direction::Right,
             last_dir: Direction::Right,
+            score: 0,
+            high_score: 0,
             speed: 30.0,
             grid_x: 20,
             grid_y: 20,
@@ -146,6 +201,7 @@ impl eframe::App for SnakeB
 
                 if out_of_bounds || hit_self
                 {
+                    self.save_score();
                     *self = Self::default();
                 }
                 else
@@ -157,6 +213,8 @@ impl eframe::App for SnakeB
 
                     if ate_fruit
                     {
+                        self.score += 1;
+
                         let cols: usize = self.grid_x.max(1);
                         let rows: usize = self.grid_y.max(1);
                         let rand_col: usize = rand::random_range(0..cols);
@@ -178,6 +236,9 @@ impl eframe::App for SnakeB
 
         egui::CentralPanel::default().show(ui, |ui|
         {
+            let score_text: String = format!("Score: {}", self.score);
+            ui.label(score_text);
+
             let grid_width: f32 = self.grid_x as f32 * self.speed;
             let grid_height: f32 = self.grid_y as f32 * self.speed;
             let border_rect: egui::Rect = egui::Rect::from_min_size(
