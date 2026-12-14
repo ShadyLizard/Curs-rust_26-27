@@ -46,8 +46,11 @@ struct SnakeB
 {
     body: Vec<(f32, f32)>,
     fruit: (f32, f32),
+    obstacles: Vec<(f32, f32)>,
+    obstacle_count: usize,
     dir: Direction,
     last_dir: Direction,
+    paused: bool,
     score: usize,
     high_score: usize,
     speed: f32,
@@ -63,6 +66,11 @@ impl SnakeB
     {
         ui.input(|i|
         {
+            if i.key_pressed(egui::Key::Escape)
+            {
+                self.paused = !self.paused;
+                self.next_step = i.time + self.time_between_move;
+            }
             if i.key_pressed(egui::Key::ArrowRight)
             {
                 if !is_opposite(Direction::Right, self.last_dir)
@@ -92,6 +100,63 @@ impl SnakeB
                 }
             }
         });
+    }
+
+    fn spawn_obstacles(&mut self)
+    {
+        self.obstacles.clear();
+
+        let cols: usize = self.grid_x.max(1);
+        let rows: usize = self.grid_y.max(1);
+        let max_attempts: usize = cols * rows * 4;
+        let mut attempts: usize = 0;
+
+        while self.obstacles.len() < self.obstacle_count && attempts < max_attempts
+        {
+            attempts += 1;
+
+            let rand_col: usize = rand::random_range(0..cols);
+            let rand_row: usize = rand::random_range(0..rows);
+            let ox: f32 = rand_col as f32 * self.speed;
+            let oy: f32 = rand_row as f32 * self.speed;
+            let obstacle: (f32, f32) = (ox, oy);
+
+            let mut blocked: bool = false;
+
+            if obstacle == self.fruit
+            {
+                blocked = true;
+            }
+
+            if !blocked
+            {
+                for &(sx, sy) in &self.body
+                {
+                    if (sx, sy) == obstacle
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+
+            if !blocked
+            {
+                for &(bx, by) in &self.obstacles
+                {
+                    if (bx, by) == obstacle
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+
+            if !blocked
+            {
+                self.obstacles.push(obstacle);
+            }
+        }
     }
 
     fn save_score(&mut self)
@@ -149,12 +214,15 @@ impl Default for SnakeB
 {
     fn default() -> Self
     {
-        Self
+        let mut game: Self = Self
         {
             body: vec![(90.0, 90.0), (60.0, 90.0), (30.0, 90.0)],
             fruit: (240.0, 90.0),
+            obstacles: Vec::new(),
+            obstacle_count: 12,
             dir: Direction::Right,
             last_dir: Direction::Right,
+            paused: false,
             score: 0,
             high_score: 0,
             speed: 30.0,
@@ -162,7 +230,9 @@ impl Default for SnakeB
             grid_y: 20,
             time_between_move: 0.3,
             next_step: 0.0,
-        }
+        };
+        game.spawn_obstacles();
+        return game;
     }
 }
 
@@ -174,7 +244,7 @@ impl eframe::App for SnakeB
 
         self.handle_input(ui);
 
-        if now >= self.next_step
+        if !self.paused && now >= self.next_step
         {
             self.next_step = now + self.time_between_move;
             if let Some(&(hx, hy)) = self.body.first()
@@ -199,7 +269,17 @@ impl eframe::App for SnakeB
                     }
                 }
 
-                if out_of_bounds || hit_self
+                let mut hit_obstacle: bool = false;
+                for &(ox, oy) in &self.obstacles
+                {
+                    if (ox, oy) == next_head
+                    {
+                        hit_obstacle = true;
+                        break;
+                    }
+                }
+
+                if out_of_bounds || hit_self || hit_obstacle
                 {
                     self.save_score();
                     *self = Self::default();
@@ -236,8 +316,16 @@ impl eframe::App for SnakeB
 
         egui::CentralPanel::default().show(ui, |ui|
         {
-            let score_text: String = format!("Score: {}", self.score);
-            ui.label(score_text);
+            let score_text: String = if self.paused
+            {
+                format!("Score: {} (PAUSED)", self.score)
+            }
+            else
+            {
+                format!("Score: {}", self.score)
+            };
+            let label_text: egui::RichText = egui::RichText::new(score_text).size(24.0);
+            ui.label(label_text);
 
             let grid_width: f32 = self.grid_x as f32 * self.speed;
             let grid_height: f32 = self.grid_y as f32 * self.speed;
@@ -252,6 +340,15 @@ impl eframe::App for SnakeB
                 border_stroke,
                 egui::StrokeKind::Inside,
             );
+
+            for &(ox, oy) in &self.obstacles
+            {
+                let obstacle_square: egui::Rect = egui::Rect::from_min_size(
+                    egui::pos2(ox, oy),
+                    egui::vec2(self.speed, self.speed),
+                );
+                ui.painter().rect_filled(obstacle_square, 0.0, egui::Color32::GRAY);
+            }
 
             let fruit_square: egui::Rect = egui::Rect::from_min_size(
                 egui::pos2(self.fruit.0, self.fruit.1),
