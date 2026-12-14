@@ -9,8 +9,7 @@ fn main() -> eframe::Result<()>
 
 struct SnakeB
 {
-    x: f32,
-    y: f32,
+    body: Vec<(f32, f32)>,
     dir_x: f32,
     dir_y: f32,
     speed: f32,
@@ -22,7 +21,15 @@ impl Default for SnakeB
 {
     fn default() -> Self
     {
-        Self { x: 90.0, y: 90.0, dir_x: 1.0, dir_y: 0.0, speed: 30.0, time_between_move: 0.3, next_step: 0.0 }
+        Self
+        {
+            body: vec![(90.0, 90.0), (60.0, 90.0), (30.0, 90.0)],
+            dir_x: 1.0,
+            dir_y: 0.0,
+            speed: 30.0,
+            time_between_move: 0.3,
+            next_step: 0.0,
+        }
     }
 }
 
@@ -43,8 +50,12 @@ impl eframe::App for SnakeB
         if now >= self.next_step
         {
             self.next_step = now + self.time_between_move;
-            self.x += self.dir_x * self.speed;
-            self.y += self.dir_y * self.speed;
+            if let Some(&(hx, hy)) = self.body.first()
+            {
+                let next_head = (hx + self.dir_x * self.speed, hy + self.dir_y * self.speed);
+                self.body.insert(0, next_head);
+                self.body.pop();
+            }
         }
 
         let wait = (self.next_step - now).max(0.0);
@@ -52,8 +63,11 @@ impl eframe::App for SnakeB
 
         egui::CentralPanel::default().show(ui, |ui|
         {
-            let square = egui::Rect::from_min_size(egui::pos2(self.x, self.y), egui::vec2(30.0, 30.0));
-            ui.painter().rect_filled(square, 0.0, egui::Color32::GREEN);
+            for &(sx, sy) in &self.body
+            {
+                let square = egui::Rect::from_min_size(egui::pos2(sx, sy), egui::vec2(30.0, 30.0));
+                ui.painter().rect_filled(square, 0.0, egui::Color32::GREEN);
+            }
         });
     }
 }
