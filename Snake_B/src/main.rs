@@ -7,17 +7,89 @@ fn main() -> eframe::Result<()>
     eframe::run_native("Snake", options, Box::new(|_cc| Ok(Box::new(SnakeB::default()))))
 }
 
+#[derive(Clone, Copy)]
+enum Direction
+{
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+fn is_opposite(candidate: Direction, last: Direction) -> bool
+{
+    let result: bool = match (candidate, last)
+    {
+        (Direction::Up, Direction::Down) => true,
+        (Direction::Down, Direction::Up) => true,
+        (Direction::Left, Direction::Right) => true,
+        (Direction::Right, Direction::Left) => true,
+        _ => false,
+    };
+    return result;
+}
+
+fn direction(d: Direction) -> (f32, f32)
+{
+    let dir: (f32, f32) = match d
+    {
+        Direction::Up => (0.0, -1.0),
+        Direction::Down => (0.0, 1.0),
+        Direction::Left => (-1.0, 0.0),
+        Direction::Right => (1.0, 0.0),
+    };
+    return dir;
+}
+
 struct SnakeB
 {
     body: Vec<(f32, f32)>,
     fruit: (f32, f32),
-    dir_x: f32,
-    dir_y: f32,
+    dir: Direction,
+    last_dir: Direction,
     speed: f32,
     grid_x: usize,
     grid_y: usize,
     time_between_move: f64,
     next_step: f64,
+}
+
+impl SnakeB
+{
+    fn handle_input(&mut self, ui: &mut egui::Ui)
+    {
+        ui.input(|i|
+        {
+            if i.key_pressed(egui::Key::ArrowRight)
+            {
+                if !is_opposite(Direction::Right, self.last_dir)
+                {
+                    self.dir = Direction::Right;
+                }
+            }
+            if i.key_pressed(egui::Key::ArrowLeft)
+            {
+                if !is_opposite(Direction::Left, self.last_dir)
+                {
+                    self.dir = Direction::Left;
+                }
+            }
+            if i.key_pressed(egui::Key::ArrowDown)
+            {
+                if !is_opposite(Direction::Down, self.last_dir)
+                {
+                    self.dir = Direction::Down;
+                }
+            }
+            if i.key_pressed(egui::Key::ArrowUp)
+            {
+                if !is_opposite(Direction::Up, self.last_dir)
+                {
+                    self.dir = Direction::Up;
+                }
+            }
+        });
+    }
 }
 
 impl Default for SnakeB
@@ -28,8 +100,8 @@ impl Default for SnakeB
         {
             body: vec![(90.0, 90.0), (60.0, 90.0), (30.0, 90.0)],
             fruit: (240.0, 90.0),
-            dir_x: 1.0,
-            dir_y: 0.0,
+            dir: Direction::Right,
+            last_dir: Direction::Right,
             speed: 30.0,
             grid_x: 20,
             grid_y: 20,
@@ -45,37 +117,58 @@ impl eframe::App for SnakeB
     {
         let now: f64 = ui.input(|i| i.time);
 
-        ui.input(|i|
-        {
-            if i.key_pressed(egui::Key::ArrowRight) { self.dir_x = 1.0;  self.dir_y = 0.0; }
-            if i.key_pressed(egui::Key::ArrowLeft)  { self.dir_x = -1.0; self.dir_y = 0.0; }
-            if i.key_pressed(egui::Key::ArrowDown)  { self.dir_x = 0.0;  self.dir_y = 1.0; }
-            if i.key_pressed(egui::Key::ArrowUp)    { self.dir_x = 0.0;  self.dir_y = -1.0; }
-        });
+        self.handle_input(ui);
 
         if now >= self.next_step
         {
             self.next_step = now + self.time_between_move;
             if let Some(&(hx, hy)) = self.body.first()
             {
-                let next_head: (f32, f32) = (hx + self.dir_x * self.speed, hy + self.dir_y * self.speed);
-                let ate_fruit: bool = next_head == self.fruit;
+                let (dx, dy): (f32, f32) = direction(self.dir);
+                let next_head: (f32, f32) = (hx + dx * self.speed, hy + dy * self.speed);
+                let max_x: f32 = self.grid_x as f32 * self.speed;
+                let max_y: f32 = self.grid_y as f32 * self.speed;
+                let out_of_bounds: bool =
+                    next_head.0 < 0.0
+                    || next_head.1 < 0.0
+                    || next_head.0 + self.speed > max_x
+                    || next_head.1 + self.speed > max_y;
 
-                self.body.insert(0, next_head);
-
-                if ate_fruit
+                let mut hit_self: bool = false;
+                for &(sx, sy) in &self.body
                 {
-                    let cols: usize = self.grid_x.max(1);
-                    let rows: usize = self.grid_y.max(1);
-                    let rand_col: usize = rand::random_range(0..cols);
-                    let rand_row: usize = rand::random_range(0..rows);
-                    let fx: f32 = rand_col as f32 * self.speed;
-                    let fy: f32 = rand_row as f32 * self.speed;
-                    self.fruit = (fx, fy);
+                    if (sx, sy) == next_head
+                    {
+                        hit_self = true;
+                        break;
+                    }
+                }
+
+                if out_of_bounds || hit_self
+                {
+                    *self = Self::default();
                 }
                 else
                 {
-                    self.body.pop();
+                    let ate_fruit: bool = next_head == self.fruit;
+
+                    self.body.insert(0, next_head);
+                    self.last_dir = self.dir;
+
+                    if ate_fruit
+                    {
+                        let cols: usize = self.grid_x.max(1);
+                        let rows: usize = self.grid_y.max(1);
+                        let rand_col: usize = rand::random_range(0..cols);
+                        let rand_row: usize = rand::random_range(0..rows);
+                        let fx: f32 = rand_col as f32 * self.speed;
+                        let fy: f32 = rand_row as f32 * self.speed;
+                        self.fruit = (fx, fy);
+                    }
+                    else
+                    {
+                        self.body.pop();
+                    }
                 }
             }
         }
